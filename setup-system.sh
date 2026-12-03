@@ -14,8 +14,8 @@
 #   3. Adds the user to required hardware groups (dialout, gpio, i2c, etc.)
 #   4. Installs udev rules for the USB HID card reader
 #   +  Mandatory system config (_lib-system-config.sh): kernel params that turn
-#      off NVMe/PCIe power saving, and a persistent journal. install-raspberry.sh
-#      applies them too.
+#      off NVMe/PCIe power saving, a persistent journal, and Wi-Fi power saving
+#      off. install-raspberry.sh applies them too.
 #
 # What it does NOT do (handled by install-raspberry.sh):
 #   • Installing the FuelManager app (extracts the AppImage to /opt/FuelManager)
@@ -134,12 +134,14 @@ fi
 # Parámetros del kernel que apagan el ahorro de energía del NVMe/PCIe y journal
 # persistente. Sin lo primero la Pi se cuelga en reposo (kiosk-cccccccc,
 # 28/29-09-2026); sin lo segundo, tras un cuelgue no queda rastro. Detalle en
-# _lib-system-config.sh. La app lo comprueba y lo manda en el ping.
+# _lib-system-config.sh. La app lo comprueba y lo manda en el ping. Y el ahorro
+# de energía del Wi-Fi, apagado: con él el kiosko se puede quedar sin red (#161).
 # ───────────────────────────────────────────────────────────────────────────
 
-log "Configuración obligatoria del sistema (NVMe/PCIe + journal)..."
+log "Configuración obligatoria del sistema (NVMe/PCIe + journal + Wi-Fi)..."
 ensure_required_kernel_params || [[ $? -eq 10 ]] || warn "No se pudieron poner los parámetros del kernel"
 ensure_persistent_journal || warn "No se pudo dejar el journal persistente"
+ensure_wifi_power_save_off || warn "No se pudo apagar del todo el ahorro de energía del Wi-Fi"
 
 # ───────────────────────────────────────────────────────────────────────────
 # 3. User groups

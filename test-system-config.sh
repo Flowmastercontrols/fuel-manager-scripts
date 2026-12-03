@@ -23,6 +23,8 @@ export SYSCFG_JOURNALD_CONF="$TMP/etc/journald.conf"
 export SYSCFG_JOURNALD_DROPIN="$TMP/etc/journald.conf.d/90-fuelmanager-persistent.conf"
 export SYSCFG_JOURNAL_DIR="$TMP/var/log/journal"
 export SYSCFG_MACHINE_ID_FILE="$TMP/etc/machine-id"
+export SYSCFG_NM_DROPIN="$TMP/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf"
+export SYSCFG_NET_DIR="$TMP/sys/class/net"
 export SYSCFG_NO_RESTART=1
 
 log() { :; }
@@ -92,6 +94,33 @@ ensure_persistent_journal
 
 mkdir -p "$SYSCFG_JOURNAL_DIR/abc123" && touch "$SYSCFG_JOURNAL_DIR/abc123/system.journal"
 journal_is_persistent && bien "con system.journal sí es persistente" || mal "no ve el system.journal"
+
+echo "Wi-Fi"
+
+# Un `iw` falso que recuerda el estado en un fichero, como la tarjeta.
+mkdir -p "$TMP/bin" "$SYSCFG_NET_DIR/wlan0/phy80211" "$SYSCFG_NET_DIR/eth0"
+echo on > "$TMP/ps"
+cat > "$TMP/bin/iw" <<EOF
+#!/bin/bash
+[[ "\$3" == get ]] && echo "Power save: \$(cat "$TMP/ps")"
+[[ "\$3" == set && ! -e "$TMP/rota" ]] && echo "\$5" > "$TMP/ps"
+exit 0
+EOF
+chmod +x "$TMP/bin/iw"
+PATH="$TMP/bin:$PATH"
+
+[[ "$(wifi_interfaces)" == wlan0 ]] && bien "solo mira la tarjeta Wi-Fi" || mal "interfaces: $(wifi_interfaces)"
+wifi_power_save_configured && mal "lo da por configurado sin fichero" || bien "sin fichero no está configurado"
+ensure_wifi_power_save_off && wifi_power_save_is_off wlan0 \
+  && bien "lo apaga en el momento" || mal "sigue encendido"
+wifi_power_save_configured && bien "y lo deja puesto para el próximo arranque" || mal "no deja la configuración"
+antes="$(cat "$SYSCFG_NM_DROPIN")"
+ensure_wifi_power_save_off && [[ "$(cat "$SYSCFG_NM_DROPIN")" == "$antes" ]] \
+  && bien "repetir no cambia nada (idempotente)" || mal "la segunda pasada cambió algo"
+echo on > "$TMP/ps"; touch "$TMP/rota"
+ensure_wifi_power_save_off && mal "dice que bien con la tarjeta encendida" || bien "si no se apaga, lo dice"
+rm -rf "$SYSCFG_NET_DIR/wlan0"
+ensure_wifi_power_save_off && bien "sin Wi-Fi no falla" || mal "sin Wi-Fi falla"
 
 echo
 if [[ $fallos -gt 0 ]]; then

@@ -370,7 +370,7 @@ else
 fi
 
 # ───────────────────────────────────────────────────────────────────────────
-header "Mandatory system config (NVMe/PCIe power saving, journal)"
+header "Mandatory system config (NVMe/PCIe power saving, journal, Wi-Fi)"
 # ───────────────────────────────────────────────────────────────────────────
 
 # Lo mismo que aplica install-raspberry.sh y que la app manda en el ping
@@ -402,6 +402,17 @@ if [[ -n "$SYSCFG_LIB" && -s "$SYSCFG_LIB" ]]; then
   else
     fail "Journal is volatile" "— after a hang there is no trace of what happened. Fix: sudo bash setup-system.sh"
   fi
+
+  # NetworkManager lo aplica al conectar: por cable vale con la configuración.
+  for WIFI_IF in $(wifi_interfaces); do
+    if wifi_power_save_is_off "$WIFI_IF"; then
+      pass "Wi-Fi power saving off ($WIFI_IF)"
+    elif wifi_power_save_configured && [[ "$(cat "$SYSCFG_NET_DIR/$WIFI_IF/operstate" 2>/dev/null)" != up ]]; then
+      pass "Wi-Fi power saving off when it connects ($WIFI_IF)" "— not in use now"
+    else
+      fail "Wi-Fi power saving is ON ($WIFI_IF)" "— the kiosk can lose its connection. Fix: sudo bash setup-system.sh"
+    fi
+  done
 else
   warn "_lib-system-config.sh not available" "— cannot check the mandatory system config (no internet?)"
 fi

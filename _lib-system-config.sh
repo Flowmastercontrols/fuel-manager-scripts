@@ -18,6 +18,9 @@
 #      cuelgue o un apagón no queda ni una línea que diga qué pasó: lo de
 #      kiosk-cccccccc hubo que deducirlo de los ficheros que RustDesk escribe
 #      cada hora. Con tope de tamaño para no llenar el disco.
+#   3. El ahorro de energía del Wi-Fi, apagado. Viene encendido de serie y es la
+#      causa más probable de que kiosk-cccccccc estuviera 15 h sin red el 02-11
+#      con el sistema vivo (fuel-manager-system#161). No necesita reiniciar.
 #
 # 🔴 La app comprueba lo mismo en cada kiosko y lo manda en el ping
 # (`system_health.config_checks`, src/main/requiredSystemConfig.ts). La lista
@@ -33,6 +36,10 @@
 #   journal_is_persistent         — 0 si el journal está guardando en disco.
 #   ensure_required_kernel_params — los añade a cmdline.txt (idempotente).
 #   ensure_persistent_journal     — journal persistente con tope (idempotente).
+#   wifi_interfaces               — las tarjetas Wi-Fi, una por línea.
+#   wifi_power_save_configured    — 0 si NetworkManager lo apagará al conectar.
+#   wifi_power_save_is_off IFACE  — 0 si está apagado AHORA.
+#   ensure_wifi_power_save_off    — lo apaga, ahora y para siempre (idempotente).
 #
 # Las rutas se pueden cambiar por variable de entorno para los tests
 # (scripts/test-system-config.sh).
@@ -50,6 +57,8 @@ SYSCFG_JOURNALD_DROPIN="${SYSCFG_JOURNALD_DROPIN:-/etc/systemd/journald.conf.d/9
 SYSCFG_JOURNAL_DIR="${SYSCFG_JOURNAL_DIR:-/var/log/journal}"
 SYSCFG_MACHINE_ID_FILE="${SYSCFG_MACHINE_ID_FILE:-/etc/machine-id}"
 SYSCFG_JOURNAL_MAX_USE="${SYSCFG_JOURNAL_MAX_USE:-200M}"
+SYSCFG_NM_DROPIN="${SYSCFG_NM_DROPIN:-/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf}"
+SYSCFG_NET_DIR="${SYSCFG_NET_DIR:-/sys/class/net}"
 
 # Imprime los parámetros obligatorios que NO están en el fichero dado (una línea
 # de cmdline: /proc/cmdline para lo que está activo, cmdline.txt para lo que
@@ -134,4 +143,50 @@ ensure_persistent_journal() {
   fi
   ok "Journal persistente (tope $SYSCFG_JOURNAL_MAX_USE) en $SYSCFG_JOURNALD_DROPIN"
   return 0
+}
+
+wifi_interfaces() {
+  local d
+  for d in "$SYSCFG_NET_DIR"/*/phy80211; do
+    [[ -e "$d" ]] && basename "$(dirname "$d")"
+  done
+  return 0
+}
+
+wifi_power_save_configured() {
+  grep -qsE '^[[:space:]]*wifi\.powersave[[:space:]]*=[[:space:]]*2[[:space:]]*$' \
+    "$(dirname "$SYSCFG_NM_DROPIN")"/*.conf
+}
+
+# `iw` vive en /usr/sbin, que no está en el PATH de un usuario normal.
+wifi_power_save_is_off() {
+  PATH="$PATH:/usr/sbin:/sbin" iw dev "$1" get power_save 2>/dev/null \
+    | grep -qi 'power save: off'
+}
+
+# Apaga el ahorro de energía del Wi-Fi. Hacen falta las dos cosas: el drop-in,
+# que NetworkManager aplica al CONECTAR (sobrevive al reinicio), y `iw`, que lo
+# apaga ya sin cortar la conexión por la que quizá se está ejecutando esto.
+ensure_wifi_power_save_off() {
+  local want iface rc=0
+  want="$(printf '[connection]\nwifi.powersave=2\n')"
+  if [[ "$(cat "$SYSCFG_NM_DROPIN" 2>/dev/null)" != "$want" ]]; then
+    mkdir -p "$(dirname "$SYSCFG_NM_DROPIN")" || return 1
+    printf '%s\n' "$want" > "$SYSCFG_NM_DROPIN" || return 1
+    chmod 644 "$SYSCFG_NM_DROPIN"
+    if [[ -z "${SYSCFG_NO_RESTART:-}" ]] && command -v nmcli >/dev/null 2>&1; then
+      nmcli general reload conf >/dev/null 2>&1 || true
+    fi
+  fi
+
+  for iface in $(wifi_interfaces); do
+    wifi_power_save_is_off "$iface" && continue
+    PATH="$PATH:/usr/sbin:/sbin" iw dev "$iface" set power_save off >/dev/null 2>&1 || true
+    wifi_power_save_is_off "$iface" || {
+      warn "$iface: configurado, pero sigue encendido hasta que vuelva a conectar"
+      rc=1
+    }
+  done
+  [[ $rc -eq 0 ]] && ok "Ahorro de energía del Wi-Fi apagado ($SYSCFG_NM_DROPIN)"
+  return $rc
 }
