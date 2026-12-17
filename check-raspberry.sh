@@ -413,6 +413,13 @@ if [[ -n "$SYSCFG_LIB" && -s "$SYSCFG_LIB" ]]; then
       fail "Wi-Fi power saving is ON ($WIFI_IF)" "— the kiosk can lose its connection. Fix: sudo bash setup-system.sh"
     fi
   done
+
+  # No cuelga nada: tras un corte, la hora tarda 30 s de más en llegar (#218).
+  if ntp_fast_retry_configured; then
+    pass "NTP retries after ${NTP_CONNECTION_RETRY_SEC}s" "— the clock is right soon after a power cut"
+  else
+    warn "NTP retries after 30s" "— after a power cut the clock stays old for ~30s more. Fix: sudo bash setup-system.sh"
+  fi
 else
   warn "_lib-system-config.sh not available" "— cannot check the mandatory system config (no internet?)"
 fi

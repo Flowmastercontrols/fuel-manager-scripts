@@ -25,6 +25,7 @@ export SYSCFG_JOURNAL_DIR="$TMP/var/log/journal"
 export SYSCFG_MACHINE_ID_FILE="$TMP/etc/machine-id"
 export SYSCFG_NM_DROPIN="$TMP/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf"
 export SYSCFG_NET_DIR="$TMP/sys/class/net"
+export SYSCFG_TIMESYNCD_DROPIN="$TMP/etc/systemd/timesyncd.conf.d/90-fuelmanager-ntp-retry.conf"
 export SYSCFG_NO_RESTART=1
 
 log() { :; }
@@ -121,6 +122,19 @@ echo on > "$TMP/ps"; touch "$TMP/rota"
 ensure_wifi_power_save_off && mal "dice que bien con la tarjeta encendida" || bien "si no se apaga, lo dice"
 rm -rf "$SYSCFG_NET_DIR/wlan0"
 ensure_wifi_power_save_off && bien "sin Wi-Fi no falla" || mal "sin Wi-Fi falla"
+
+echo "NTP"
+ntp_fast_retry_configured && mal "lo da por configurado sin fichero" || bien "sin fichero no está configurado"
+ensure_fast_ntp_retry && ntp_fast_retry_configured \
+  && bien "lo configura" || mal "no lo configura"
+grep -q '^\[Time\]$' "$SYSCFG_TIMESYNCD_DROPIN" && bien "en la sección [Time]" || mal "sin [Time]: timesyncd lo ignoraría"
+antes="$(cat "$SYSCFG_TIMESYNCD_DROPIN")"
+ensure_fast_ntp_retry && [[ "$(cat "$SYSCFG_TIMESYNCD_DROPIN")" == "$antes" ]] \
+  && bien "repetir no cambia nada (idempotente)" || mal "la segunda pasada cambió algo"
+printf '[Time]\nConnectionRetrySec=30\n' > "$SYSCFG_TIMESYNCD_DROPIN"
+ntp_fast_retry_configured && mal "da por bueno un 30" || bien "un 30 no vale"
+ensure_fast_ntp_retry && grep -q 'ConnectionRetrySec=5' "$SYSCFG_TIMESYNCD_DROPIN" \
+  && bien "y lo corrige" || mal "no corrige el 30"
 
 echo
 if [[ $fallos -gt 0 ]]; then

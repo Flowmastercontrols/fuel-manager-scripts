@@ -21,6 +21,12 @@
 #   3. El ahorro de energía del Wi-Fi, apagado. Viene encendido de serie y es la
 #      causa más probable de que kiosk-cccccccc estuviera 15 h sin red el 02-11
 #      con el sistema vivo (fuel-manager-system#161). No necesita reiniciar.
+#   4. NTP que reintenta a los 5 s y no a los 30. Tras un corte de corriente la
+#      Pi arranca con la última hora guardada; timesyncd prueba antes de que
+#      haya red, falla y espera 30 s. En kiosk-bbbbbbbb (17-12) la hora llegó a
+#      los 33,8 s del arranque con la red lista desde los 8 s, y la app ya le
+#      había puesto al HAT una hora 8 min vieja (fuel-manager-system#218).
+#      No arregla un arranque SIN internet: eso pide un reloj con pila.
 #
 # 🔴 La app comprueba lo mismo en cada kiosko y lo manda en el ping
 # (`system_health.config_checks`, src/main/requiredSystemConfig.ts). La lista
@@ -40,6 +46,8 @@
 #   wifi_power_save_configured    — 0 si NetworkManager lo apagará al conectar.
 #   wifi_power_save_is_off IFACE  — 0 si está apagado AHORA.
 #   ensure_wifi_power_save_off    — lo apaga, ahora y para siempre (idempotente).
+#   ntp_fast_retry_configured     — 0 si timesyncd reintenta a los 5 s.
+#   ensure_fast_ntp_retry         — lo configura y reinicia timesyncd (idempotente).
 #
 # Las rutas se pueden cambiar por variable de entorno para los tests
 # (scripts/test-system-config.sh).
@@ -59,6 +67,8 @@ SYSCFG_MACHINE_ID_FILE="${SYSCFG_MACHINE_ID_FILE:-/etc/machine-id}"
 SYSCFG_JOURNAL_MAX_USE="${SYSCFG_JOURNAL_MAX_USE:-200M}"
 SYSCFG_NM_DROPIN="${SYSCFG_NM_DROPIN:-/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf}"
 SYSCFG_NET_DIR="${SYSCFG_NET_DIR:-/sys/class/net}"
+SYSCFG_TIMESYNCD_DROPIN="${SYSCFG_TIMESYNCD_DROPIN:-/etc/systemd/timesyncd.conf.d/90-fuelmanager-ntp-retry.conf}"
+NTP_CONNECTION_RETRY_SEC=5
 
 # Imprime los parámetros obligatorios que NO están en el fichero dado (una línea
 # de cmdline: /proc/cmdline para lo que está activo, cmdline.txt para lo que
@@ -189,4 +199,29 @@ ensure_wifi_power_save_off() {
   done
   [[ $rc -eq 0 ]] && ok "Ahorro de energía del Wi-Fi apagado ($SYSCFG_NM_DROPIN)"
   return $rc
+}
+
+# ¿Reintenta timesyncd a los NTP_CONNECTION_RETRY_SEC? Se mira cualquier
+# drop-in, no solo el nuestro: lo que manda es el valor, no quién lo puso.
+ntp_fast_retry_configured() {
+  grep -qsE "^[[:space:]]*ConnectionRetrySec[[:space:]]*=[[:space:]]*${NTP_CONNECTION_RETRY_SEC}s?[[:space:]]*$" \
+    "$(dirname "$SYSCFG_TIMESYNCD_DROPIN")"/*.conf
+}
+
+# timesyncd lee su configuración al arrancar: se reinicia para que valga ya.
+# Reiniciarlo no corta nada; como mucho corrige la hora antes.
+ensure_fast_ntp_retry() {
+  local want
+  want="$(printf '[Time]\nConnectionRetrySec=%s\n' "$NTP_CONNECTION_RETRY_SEC")"
+  if [[ "$(cat "$SYSCFG_TIMESYNCD_DROPIN" 2>/dev/null)" != "$want" ]]; then
+    mkdir -p "$(dirname "$SYSCFG_TIMESYNCD_DROPIN")" || return 1
+    printf '%s\n' "$want" > "$SYSCFG_TIMESYNCD_DROPIN" || return 1
+    chmod 644 "$SYSCFG_TIMESYNCD_DROPIN"
+    if [[ -z "${SYSCFG_NO_RESTART:-}" ]] && command -v systemctl >/dev/null 2>&1; then
+      systemctl try-restart systemd-timesyncd 2>/dev/null || true
+    fi
+  fi
+  ntp_fast_retry_configured || return 1
+  ok "NTP reintenta a los ${NTP_CONNECTION_RETRY_SEC} s ($SYSCFG_TIMESYNCD_DROPIN)"
+  return 0
 }

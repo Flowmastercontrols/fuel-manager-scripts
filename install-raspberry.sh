@@ -364,6 +364,7 @@ log "Configuración obligatoria del sistema (NVMe/PCIe + journal + Wi-Fi)..."
 ensure_required_kernel_params || [[ $? -eq 10 ]] || warn "No se pudieron poner los parámetros del kernel"
 ensure_persistent_journal || warn "No se pudo dejar el journal persistente"
 ensure_wifi_power_save_off || warn "No se pudo apagar del todo el ahorro de energía del Wi-Fi"
+ensure_fast_ntp_retry || warn "No se pudo acortar el reintento de NTP"
 
 # ───────────────────────────────────────────────────────────────────────────
 # 3-ter. Política de apt: medir SÍ, instalar NUNCA por su cuenta
