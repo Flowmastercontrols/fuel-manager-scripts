@@ -46,7 +46,9 @@ for zona in "${ZONAS[@]}"; do
     FALLOS=$((FALLOS + 1))
   fi
 
-  if ! TZ="$zona" npx jest --config jest.db.config.js --silent; then
+  # --forceExit, como `npm run test:db`: sin él, la suite de BD deja un
+  # descriptor abierto y jest no sale nunca (17-12-2026: 19 h colgado en UTC).
+  if ! TZ="$zona" npx jest --config jest.db.config.js --silent --forceExit; then
     echo "✗ nivel 1 falla en $zona"
     FALLOS=$((FALLOS + 1))
   fi
