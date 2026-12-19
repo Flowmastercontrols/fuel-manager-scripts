@@ -611,7 +611,7 @@ install_appimage() {
   #    tuviera una consola con este usuario ponía ahí lo que quisiera y lo
   #    ejecutaba como ROOT (fuel-manager-system#64). Y no le servían a la app:
   #    Electron corre con `no_new_privs` y `sudo` no escala desde el kiosko
-  #    (ver `run-system-script` en src/main/ipcMain.tsx), así que esos scripts
+  #    (por eso se retiró DangerZone → Scripts, fuel-manager-system#221), así que esos scripts
   #    ya se lanzaban por SSH, con contraseña. NO volver a añadir una entrada
   #    NOPASSWD sobre un fichero que pueda escribir un usuario sin privilegios.
   #

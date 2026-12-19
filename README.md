@@ -283,27 +283,25 @@ In those cases, repeat the first-time install with the newer AppImage.
 
 ---
 
-## Running scripts from inside the kiosk (Admin → DangerZone → System Scripts)
+## Running scripts from inside the kiosk: retirado (fuel-manager-system#221, 19-12-2026)
 
-The kiosk has a built-in button to run these scripts without SSH. Useful when an operator is on-site and needs to verify the install:
+Hasta diciembre de 2026 el admin del kiosko tenía **DangerZone → System Scripts** con
+tres botones (diagnóstico, re-verificar y reinstalar). Se quitó en todas las versiones:
 
-|Button|Script|Risk|Estado|
-|------|------|----|-----------|
-|**RUN DIAGNOSTICS**|`check-raspberry.sh`|None (read-only)|✅ **Funciona**. Anytime, even mid-fueling. Verifies BLE, UART, I2C, USB, libraries, AppImage state.|
-|**RE-VERIFY CONFIG**|`setup-system.sh`|Low (sudo, idempotent)|❌ **ROTO** desde la UI del kiosko (ver caja abajo). Usar SSH.|
-|**REINSTALL FROM SCRATCH**|`install-raspberry.sh`|High (kills kiosk)|❌ **ROTO** desde la UI del kiosko (ver caja abajo). Usar el botón **"Reinstall"** del SuperAdmin o SSH manual.|
+- **RE-VERIFY** y **REINSTALL** nunca funcionaron desde ahí: Electron corre con
+  `no_new_privs=1` (lo pone Chromium), que se hereda y no deja escalar a `sudo`.
+- **RUN DIAGNOSTICS** bajaba `check-raspberry.sh` de la rama `main` del repo público
+  y lo **ejecutaba**: cualquiera que llegara a escribir en esa rama ejecutaba código en
+  todo kiosko donde alguien pulsara el botón, y el botón lo tenía cualquiera con el PIN
+  de admin.
 
-> ⚠️ **Limitación conocida: los scripts con `sudo` no funcionan desde DangerZone**
->
-> El proceso Electron del kiosko corre con `no_new_privs=1` (lo pone Chromium). Ese flag se hereda por los hijos e impide que `sudo` escale a root → `RE-VERIFY` y `REINSTALL` fallan con `sudo: The "no new privileges" flag is set`. El IPC `run-system-script` lo detecta y devuelve un mensaje claro con el comando SSH equivalente listo para copiar.
->
-> **`RUN DIAGNOSTICS` no usa sudo y sigue funcionando**.
->
-> Para reinstalar/re-verificar: usar el botón **"Reinstall"** de la columna "Remote access" del SuperAdmin (genera el comando SSH parametrizado por kiosko), o ejecutar `install-raspberry.sh` manualmente por SSH (donde sudo NO está afectado por `no_new_privs`).
+Ahora los tres van por SSH (o el botón **"Reinstall"** de la columna "Remote access"
+del SuperAdmin, que genera el comando parametrizado por kiosko), y el diagnóstico del
+día a día llega al cloud por el colector.
 
-The scripts are **downloaded on the fly** from the public repo `Flowmastercontrols/fuel-manager-scripts` (always the latest version on `main`). No need to update the kiosk to get script updates.
-
-`setup-system.sh` y `install-raspberry.sh` tienen entrada en `/etc/sudoers.d/fuelmanager` con NOPASSWD, pero esa entrada solo es útil cuando los scripts se ejecutan desde un contexto sin `no_new_privs` (sesión SSH, login gráfico). Desde DangerZone no aplica.
+`setup-system.sh` y `install-raspberry.sh` tienen entrada en `/etc/sudoers.d/fuelmanager`
+con NOPASSWD, que solo sirve desde un contexto sin `no_new_privs` (sesión SSH, login
+gráfico).
 
 ---
 
